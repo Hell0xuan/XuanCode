@@ -47,6 +47,9 @@ struct ConnectionView: View {
 
                     guideEntryCard
                         .xcStaggered(index: 4)
+
+                    versionFooter
+                        .xcStaggered(index: 5)
                 }
                 .padding(XCSpacing.lg)
                 .padding(.bottom, 12)
@@ -446,5 +449,22 @@ struct ConnectionView: View {
             .xcCard()
         }
         .buttonStyle(XCPressableCardStyle(scale: 0.985, withHaptic: false))
+    }
+
+    private var versionFooter: some View {
+        Text(versionFooterText)
+            .font(.caption2)
+            .monospacedDigit()
+            .foregroundStyle(XCTheme.tertiaryText)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 4)
+    }
+
+    private var versionFooterText: String {
+        let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+            .flatMap { $0.isEmpty ? nil : $0 } ?? "0.2.0"
+        let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+            .flatMap { $0.isEmpty ? nil : $0 } ?? "5"
+        return "XuanCode \(shortVersion) (\(buildNumber))"
     }
 }
