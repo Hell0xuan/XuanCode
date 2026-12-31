@@ -9,6 +9,9 @@ struct AppRootView: View {
 
     var body: some View {
         ZStack {
+            (!appState.hasFinishedLaunchSplash ? Color.black : XCTheme.canvas)
+                .ignoresSafeArea()
+
             if !appState.hasFinishedLaunchSplash {
                 BrandSplashView {
                     appState.completeLaunchSplash()
@@ -51,8 +54,14 @@ struct AppRootView: View {
                     .zIndex(0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(XCTheme.springStandard, value: appState.hasFinishedLaunchSplash)
         .animation(XCTheme.springStandard, value: appState.isConnected)
+        .task {
+            // 让出首帧给开机动画渲染后，立即在后台预加载并缓存 3D 车辆模型
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            VehicleModelCache.shared.preloadIfNeeded()
+        }
         .alert("操作提示", isPresented: Binding(
             get: { appState.lastErrorMessage != nil },
             set: { if !$0 { appState.lastErrorMessage = nil } }

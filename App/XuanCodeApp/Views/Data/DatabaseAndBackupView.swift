@@ -54,7 +54,7 @@ struct DatabaseAndBackupView: View {
             }
             .padding(16)
         }
-        .background(XCTheme.canvas.ignoresSafeArea())
+        .xcFullScreenCanvas()
         .navigationTitle("数据与备份")
         .fileImporter(
             isPresented: $showFileImporter,

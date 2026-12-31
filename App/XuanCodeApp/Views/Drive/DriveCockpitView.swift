@@ -34,7 +34,7 @@ struct DriveCockpitView: View {
                     }
                 }
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("Drive 驾驶舱")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

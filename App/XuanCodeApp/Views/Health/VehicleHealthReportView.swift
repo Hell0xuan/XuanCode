@@ -123,7 +123,7 @@ struct VehicleHealthReportView: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("健康报告")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

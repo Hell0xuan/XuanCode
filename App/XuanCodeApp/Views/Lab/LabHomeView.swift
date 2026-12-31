@@ -53,7 +53,7 @@ struct LabHomeView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 96)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("Lab 实验室")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -215,7 +215,7 @@ struct LabHomeView: View {
                 .buttonStyle(XCPressableCardStyle(scale: 0.98, withHaptic: false))
             }
             .padding(16)
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("功能图鉴")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

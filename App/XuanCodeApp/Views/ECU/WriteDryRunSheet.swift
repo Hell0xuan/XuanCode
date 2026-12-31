@@ -42,7 +42,7 @@ struct WriteDryRunSheet: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("Dry-Run 写入状态机")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

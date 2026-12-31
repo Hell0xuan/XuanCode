@@ -32,6 +32,9 @@ final class HotspotProjectionStore: ObservableObject {
         let kind: VehicleHotspotKind
         let point: CGPoint
         let isFrontFacing: Bool
+        let distanceToCamera: Float
+        let showLabel: Bool
+        let labelAbove: Bool
     }
 
     @Published var points: [VehicleHotspotKind: ProjectedHotspot] = [:]
@@ -64,7 +67,9 @@ final class HotspotProjectionStore: ObservableObject {
                 }
                 if abs(old.point.x - value.point.x) > 0.75 ||
                     abs(old.point.y - value.point.y) > 0.75 ||
-                    old.isFrontFacing != value.isFrontFacing {
+                    old.isFrontFacing != value.isFrontFacing ||
+                    old.showLabel != value.showLabel ||
+                    old.labelAbove != value.labelAbove {
                     changed = true
                     break
                 }
@@ -76,9 +81,21 @@ final class HotspotProjectionStore: ObservableObject {
     }
 }
 
-/// 支持原始触摸回调的 RealityKit 视图，确保手指按下瞬间立即暂停自动旋转。
+/// 支持原始触摸回调与布局尺寸变更回调的 RealityKit 视图。
 final class InteractiveVehicleARView: ARView {
     var onTouchChanged: ((Bool) -> Void)?
+    var onLayoutBoundsChanged: ((CGSize) -> Void)?
+    private var lastReportedSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard size.width > 10, size.height > 10 else { return }
+        if abs(size.width - lastReportedSize.width) > 1.0 || abs(size.height - lastReportedSize.height) > 1.0 {
+            lastReportedSize = size
+            onLayoutBoundsChanged?(size)
+        }
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
@@ -112,10 +129,12 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
     let hardwareState: VehicleHardwareDemoState
     let isActive: Bool
     let focusRequest: CameraFocusRequest?
+    let focusedHotspot: VehicleHotspotKind?
     var forceProceduralFallback: Bool = false
     @ObservedObject var hotspotStore: HotspotProjectionStore
     @Binding var loadState: VehicleModelLoadState
     var onHotspotTapped: (VehicleHotspotKind) -> Void
+    var onClearFocusedHotspot: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -156,11 +175,16 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             context.coordinator.lastForceFallback = forceProceduralFallback
             context.coordinator.loadVehicleModel(forceFallback: forceProceduralFallback)
         }
+        if context.coordinator.lastFocusedHotspot != focusedHotspot {
+            context.coordinator.lastFocusedHotspot = focusedHotspot
+            context.coordinator.refreshHotspotProjection(in: uiView)
+        }
     }
 
     static func dismantleUIView(_ uiView: InteractiveVehicleARView, coordinator: Coordinator) {
         coordinator.cleanup()
         uiView.onTouchChanged = nil
+        uiView.onLayoutBoundsChanged = nil
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -168,6 +192,7 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
         var lastResetToken: Int
         var lastFocusRequestID: Int?
         var lastForceFallback: Bool
+        var lastFocusedHotspot: VehicleHotspotKind?
 
         private let cameraController = OrbitCameraController()
         private var lookTarget = SIMD3<Float>(0, 0.30, 0)
@@ -204,8 +229,9 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
 
         private var lastIsDarkMode: Bool?
         private var isSceneActive = true
+        private var hasInstalledModel = false
         private var updateSubscription: Cancellable?
-        private var loadCancellable: AnyCancellable?
+        private var cacheSubscription: AnyCancellable?
         private weak var hostedView: InteractiveVehicleARView?
         private var latestProjectedPoints: [VehicleHotspotKind: HotspotProjectionStore.ProjectedHotspot] = [:]
 
@@ -234,11 +260,18 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             self.lastResetToken = parent.resetToken
             self.lastFocusRequestID = parent.focusRequest?.id
             self.lastForceFallback = parent.forceProceduralFallback
+            self.lastFocusedHotspot = parent.focusedHotspot
             self.isSceneActive = parent.isActive
         }
 
         func setupScene(in arView: InteractiveVehicleARView, isDarkMode: Bool) {
             hostedView = arView
+            arView.onLayoutBoundsChanged = { [weak self] _ in
+                guard let self else { return }
+                if self.hasInstalledModel {
+                    self.fitCamera(for: self.currentExtents)
+                }
+            }
             arView.scene.addAnchor(worldAnchor)
 
             cameraEntity.camera.fieldOfViewInDegrees = 36
@@ -410,34 +443,48 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             }
         }
 
+        @MainActor
         func loadVehicleModel(forceFallback: Bool) {
-            loadCancellable?.cancel()
+            cacheSubscription?.cancel()
+            cacheSubscription = nil
 
             if forceFallback {
                 installProceduralFallback(reason: "已切换至低多边形降级预览")
                 return
             }
 
-            guard let url = resolveSedanUSDZURL() else {
-                installProceduralFallback(reason: "未在 App Bundle 中找到 sedan.usdz")
+            // 优先从后台预加载内存缓存同步借出（零等待直出，重复进出不重复读盘）
+            if let prepared = VehicleModelCache.shared.checkoutPreparedEntity() {
+                installPreparedUSDZEntity(prepared.entity, extents: prepared.extents)
                 return
             }
 
             setLoadState(.loading)
+            VehicleModelCache.shared.preloadIfNeeded()
 
-            // iOS 17 安全 API：Combine 版 Entity.loadAsync(contentsOf:)
-            loadCancellable = Entity.loadAsync(contentsOf: url)
+            // 若后台仍在加载，则订阅就绪事件立即挂载
+            cacheSubscription = VehicleModelCache.shared.$state
                 .receive(on: DispatchQueue.main)
-                .sink(
-                    receiveCompletion: { [weak self] completion in
-                        if case .failure(let error) = completion {
-                            self?.installProceduralFallback(reason: error.localizedDescription)
+                .sink { [weak self] state in
+                    guard let self else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        switch state {
+                        case .ready:
+                            if let prepared = VehicleModelCache.shared.checkoutPreparedEntity() {
+                                self.cacheSubscription?.cancel()
+                                self.cacheSubscription = nil
+                                self.installPreparedUSDZEntity(prepared.entity, extents: prepared.extents)
+                            }
+                        case .failed(let reason):
+                            self.cacheSubscription?.cancel()
+                            self.cacheSubscription = nil
+                            self.installProceduralFallback(reason: reason)
+                        case .idle, .loading:
+                            break
                         }
-                    },
-                    receiveValue: { [weak self] entity in
-                        self?.installUSDZEntity(entity)
                     }
-                )
+                }
         }
 
         func requestResetCamera() {
@@ -448,9 +495,13 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             cameraController.focus(yaw: request.yaw, pitch: request.pitch, distance: request.distance)
         }
 
+        func refreshHotspotProjection(in arView: InteractiveVehicleARView) {
+            projectHotspots(in: arView)
+        }
+
         func cleanup() {
-            loadCancellable?.cancel()
-            loadCancellable = nil
+            cacheSubscription?.cancel()
+            cacheSubscription = nil
             updateSubscription?.cancel()
             updateSubscription = nil
         }
@@ -516,13 +567,6 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
 
         // MARK: - 模型挂载与节点分类
 
-        private func resolveSedanUSDZURL() -> URL? {
-            if let url = Bundle.main.url(forResource: "sedan", withExtension: "usdz", subdirectory: "Models") {
-                return url
-            }
-            return Bundle.main.url(forResource: "sedan", withExtension: "usdz")
-        }
-
         private func resetEntityCaches() {
             paintEntities.removeAll()
             headlightEntities.removeAll()
@@ -533,45 +577,23 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             currentMirrorFoldAmount = 0
         }
 
-        private func installUSDZEntity(_ entity: Entity) {
+        private func installPreparedUSDZEntity(_ wrapper: Entity, extents: SIMD3<Float>) {
             modelContainer.children.forEach { $0.removeFromParent() }
             resetEntityCaches()
 
-            // 保留 USDZ 自带根节点变换，通过外层容器归一化、居中、落地
-            let rawContainer = Entity()
-            rawContainer.addChild(entity)
-
-            let rawBounds = rawContainer.visualBounds(relativeTo: rawContainer)
-            let extents = rawBounds.extents
-            let maxDimension = max(extents.x, max(extents.y, extents.z))
-            guard maxDimension.isFinite && maxDimension > 0.001 else {
-                installProceduralFallback(reason: "USDZ 模型包围盒异常")
-                return
-            }
-
-            let targetLength: Float = 2.35
-            let scale = targetLength / maxDimension
-            let wrapper = Entity()
-            wrapper.addChild(rawContainer)
-
-            rawContainer.scale = SIMD3<Float>(repeating: scale)
-            let scaledBounds = rawContainer.visualBounds(relativeTo: wrapper)
-            let center = scaledBounds.center
-            rawContainer.position = SIMD3<Float>(
-                -center.x,
-                -scaledBounds.min.y,
-                -center.z
-            )
-
             modelContainer.addChild(wrapper)
-            currentExtents = scaledBounds.extents
+            currentExtents = extents
             isUSDZLoaded = true
+            hasInstalledModel = true
             indexInteractiveEntities(in: wrapper)
             rebuildStudioFloorAndShadow(isDarkMode: lastIsDarkMode ?? false)
-            fitCamera(for: scaledBounds.extents)
+            fitCamera(for: extents)
             forceApplyHardware(parent.hardwareState)
             lastAppliedHardware = parent.hardwareState
             setLoadState(.loadedUSDZ)
+            if let arView = hostedView {
+                projectHotspots(in: arView)
+            }
         }
 
         private func installProceduralFallback(reason: String) {
@@ -583,12 +605,16 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             let bounds = fallback.visualBounds(relativeTo: modelContainer)
             currentExtents = bounds.extents
             isUSDZLoaded = false
+            hasInstalledModel = true
             indexInteractiveEntities(in: fallback)
             rebuildStudioFloorAndShadow(isDarkMode: lastIsDarkMode ?? false)
             fitCamera(for: bounds.extents)
             forceApplyHardware(parent.hardwareState)
             lastAppliedHardware = parent.hardwareState
             setLoadState(.fallbackProcedural(reason))
+            if let arView = hostedView {
+                projectHotspots(in: arView)
+            }
         }
 
         private func indexInteractiveEntities(in root: Entity) {
@@ -665,24 +691,110 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
 
         private func projectHotspots(in arView: InteractiveVehicleARView) {
             guard arView.bounds.width > 10, arView.bounds.height > 10 else { return }
+            let width = arView.bounds.width
+            let height = arView.bounds.height
             let camPos = cameraController.cameraPosition(target: lookTarget)
-            var result: [VehicleHotspotKind: HotspotProjectionStore.ProjectedHotspot] = [:]
+            let interacting = cameraController.isUserInteracting
+            let zoomedClose = cameraController.isZoomedClose
+            let focused = parent.focusedHotspot
 
+            struct RawCandidate {
+                let kind: VehicleHotspotKind
+                let point: CGPoint
+                let isFrontFacing: Bool
+                let distance: Float
+            }
+
+            var candidates: [RawCandidate] = []
             for kind in VehicleHotspotKind.allCases {
                 let anchor = kind.localAnchor
                 guard let screenPt = arView.project(anchor),
-                      screenPt.x >= -20, screenPt.x <= arView.bounds.width + 20,
-                      screenPt.y >= -20, screenPt.y <= arView.bounds.height + 20 else {
+                      screenPt.x >= -20, screenPt.x <= width + 20,
+                      screenPt.y >= -20, screenPt.y <= height + 20 else {
                     continue
                 }
-                // 简易正背面判定：锚点向量与相机观察向量点积
                 let outward = simd_normalize(anchor - SIMD3<Float>(0, 0.30, 0))
-                let toCam = simd_normalize(camPos - anchor)
+                let toCamVec = camPos - anchor
+                let dist = simd_length(toCamVec)
+                let toCam = toCamVec / max(dist, 0.001)
                 let frontFacing = simd_dot(outward, toCam) > -0.18 || kind == .infotainment || kind == .cluster || kind == .climate
-                result[kind] = HotspotProjectionStore.ProjectedHotspot(
-                    kind: kind,
-                    point: screenPt,
-                    isFrontFacing: frontFacing
+                candidates.append(RawCandidate(kind: kind, point: screenPt, isFrontFacing: frontFacing, distance: dist))
+            }
+
+            // 确定性 2D 防重叠标签布局：
+            // - 默认视角仅显示光点，选中热点永远显标；
+            // - 拉近镜头时自动为不冲突的前向热点展开标签（上方优先，冲突改下方，仍冲突仅保留光点）
+            let labelSize = CGSize(width: 72, height: 24)
+            let padding: CGFloat = 6
+            let labelOffsetY: CGFloat = 24
+            var placedRects: [CGRect] = []
+            var labelPlacement: [VehicleHotspotKind: Bool] = [:] // value = labelAbove
+
+            let safeMinX: CGFloat = 38
+            let safeMaxX: CGFloat = max(safeMinX, width - 38)
+            let safeMinY: CGFloat = 108
+            let safeMaxY: CGFloat = max(safeMinY, height - 190)
+
+            func makeLabelRect(center: CGPoint, above: Bool) -> CGRect {
+                let cy = above ? center.y - labelOffsetY : center.y + labelOffsetY
+                return CGRect(
+                    x: center.x - labelSize.width * 0.5,
+                    y: cy - labelSize.height * 0.5,
+                    width: labelSize.width,
+                    height: labelSize.height
+                )
+            }
+
+            func isAvailable(_ rect: CGRect, ignoreBounds: Bool) -> Bool {
+                if !ignoreBounds && (rect.minY < 76 || rect.maxY > height - 150) {
+                    return false
+                }
+                let expanded = rect.insetBy(dx: -padding, dy: -padding)
+                return !placedRects.contains(where: { $0.intersects(expanded) })
+            }
+
+            let ordered = candidates.sorted { lhs, rhs in
+                if lhs.kind == focused { return true }
+                if rhs.kind == focused { return false }
+                return lhs.distance < rhs.distance
+            }
+
+            for item in ordered {
+                let isFocused = (item.kind == focused)
+                let eligibleByZoom = zoomedClose && !interacting && item.isFrontFacing &&
+                    item.point.x >= safeMinX && item.point.x <= safeMaxX &&
+                    item.point.y >= safeMinY && item.point.y <= safeMaxY
+
+                guard isFocused || eligibleByZoom else { continue }
+
+                let preferAbove = item.point.y >= 126
+                let firstRect = makeLabelRect(center: item.point, above: preferAbove)
+                let secondRect = makeLabelRect(center: item.point, above: !preferAbove)
+
+                if isFocused {
+                    let chosenAbove = isAvailable(firstRect, ignoreBounds: false) ? preferAbove : !preferAbove
+                    let chosenRect = makeLabelRect(center: item.point, above: chosenAbove)
+                    labelPlacement[item.kind] = chosenAbove
+                    placedRects.append(chosenRect)
+                } else if isAvailable(firstRect, ignoreBounds: false) {
+                    labelPlacement[item.kind] = preferAbove
+                    placedRects.append(firstRect)
+                } else if isAvailable(secondRect, ignoreBounds: false) {
+                    labelPlacement[item.kind] = !preferAbove
+                    placedRects.append(secondRect)
+                }
+            }
+
+            var result: [VehicleHotspotKind: HotspotProjectionStore.ProjectedHotspot] = [:]
+            for item in candidates {
+                let placement = labelPlacement[item.kind]
+                result[item.kind] = HotspotProjectionStore.ProjectedHotspot(
+                    kind: item.kind,
+                    point: item.point,
+                    isFrontFacing: item.isFrontFacing,
+                    distanceToCamera: item.distance,
+                    showLabel: placement != nil,
+                    labelAbove: placement ?? true
                 )
             }
 
@@ -690,7 +802,6 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             let mirrorR = arView.project(SIMD3<Float>(-0.50, 0.44, 0.22))
 
             latestProjectedPoints = result
-            let interacting = cameraController.isUserInteracting
             let store = parent.hotspotStore
             DispatchQueue.main.async {
                 store.updateHotspots(
@@ -752,8 +863,21 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             guard gesture.state == .ended, let view = hostedView else { return }
             let location = gesture.location(in: view)
 
+            // 优先命中当前选中热点的展开标签胶囊，方便二次点击直接打开抽屉
+            if let focused = parent.focusedHotspot, let projected = latestProjectedPoints[focused], projected.showLabel {
+                let cy = projected.labelAbove ? projected.point.y - 24 : projected.point.y + 24
+                let labelHitRect = CGRect(x: projected.point.x - 42, y: cy - 16, width: 84, height: 32)
+                if labelHitRect.contains(location) {
+                    DispatchQueue.main.async { [weak self] in
+                        XCHaptics.light()
+                        self?.parent.onHotspotTapped(focused)
+                    }
+                    return
+                }
+            }
+
             var bestKind: VehicleHotspotKind?
-            var bestDist: CGFloat = 34.0
+            var bestDist: CGFloat = 32.0
             for (kind, projected) in latestProjectedPoints {
                 let dx = projected.point.x - location.x
                 let dy = projected.point.y - location.y
@@ -769,6 +893,10 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
                 DispatchQueue.main.async { [weak self] in
                     XCHaptics.light()
                     self?.parent.onHotspotTapped(hit)
+                }
+            } else if parent.focusedHotspot != nil {
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.onClearFocusedHotspot?()
                 }
             }
         }
@@ -789,15 +917,17 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
     }
 }
 
-/// 全屏 3D 车辆影棚舞台（含 7 个不挡拖动的热点叠加层、后视镜模拟光效标注、品牌化加载与降级角标）。
+/// 全屏 3D 车辆影棚舞台（含默认光点/选中或靠近展开的不重叠热点层、后视镜模拟光效标注、品牌化加载骨架）。
 struct Vehicle3DStageView: View {
     let hardwareState: VehicleHardwareDemoState
     let isActive: Bool
     let resetToken: Int
     let focusRequest: CameraFocusRequest?
+    let focusedHotspot: VehicleHotspotKind?
     var forceProceduralFallback: Bool = false
     @Binding var loadState: VehicleModelLoadState
     let onHotspotTapped: (VehicleHotspotKind) -> Void
+    var onClearFocusedHotspot: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var hotspotStore = HotspotProjectionStore()
@@ -814,59 +944,68 @@ struct Vehicle3DStageView: View {
                 hardwareState: hardwareState,
                 isActive: isActive,
                 focusRequest: focusRequest,
+                focusedHotspot: focusedHotspot,
                 forceProceduralFallback: forceProceduralFallback,
                 hotspotStore: hotspotStore,
                 loadState: $loadState,
-                onHotspotTapped: onHotspotTapped
+                onHotspotTapped: onHotspotTapped,
+                onClearFocusedHotspot: onClearFocusedHotspot
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
 
             // 热点视觉浮层（严格 allowsHitTesting(false)，从热点上方拖动一样流畅旋转！）
             hotspotOverlayLayer
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
 
             // USDZ 后视镜折叠模拟光效标注（当后视镜网格与车门合体无法独立旋转时）
             if hardwareState.mirrorsFolded && !loadState.isFallback && !hotspotStore.isInteracting {
                 mirrorSimulatedFoldOverlay
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
 
-            // 品牌化加载指示（不挡点击、不白屏）
+            // 品牌化加载骨架与进度条（不白屏干等，就绪即平滑淡出）
             if case .loading = loadState {
-                HStack(spacing: 10) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                        .tint(XCTheme.accent)
-                    Text("正在呈现影棚车辆模型…")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(XCTheme.primaryText)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
-                .background(.ultraThinMaterial)
-                .overlay(Capsule().strokeBorder(XCTheme.border, lineWidth: 0.7))
-                .clipShape(Capsule())
-                .allowsHitTesting(false)
+                VehicleLoadingSkeletonView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .animation(XCTheme.springStandard, value: loadState)
     }
 
     private var hotspotOverlayLayer: some View {
         ZStack {
             ForEach(VehicleHotspotKind.allCases) { kind in
                 if let projected = hotspotStore.points[kind] {
+                    let isFocused = (focusedHotspot == kind)
+                    let isEmphasized = isFocused ||
+                        (kind == .headlights && hardwareState.headlightsOn) ||
+                        (kind == .taillights && hardwareState.brakeLightsOn) ||
+                        (kind == .mirrors && hardwareState.mirrorsFolded)
+
                     HotspotDotView(
                         title: kind.title,
-                        isEmphasized: (kind == .headlights && hardwareState.headlightsOn) ||
-                                      (kind == .taillights && hardwareState.brakeLightsOn) ||
-                                      (kind == .mirrors && hardwareState.mirrorsFolded),
-                        isFrontFacing: projected.isFrontFacing
+                        isFocused: isFocused,
+                        isEmphasized: isEmphasized,
+                        isFrontFacing: projected.isFrontFacing,
+                        showLabel: projected.showLabel,
+                        labelAbove: projected.labelAbove
                     )
                     .position(projected.point)
-                    .opacity(hotspotStore.isInteracting ? 0.14 : (projected.isFrontFacing ? 1.0 : 0.42))
+                    .opacity(hotspotStore.isInteracting ? 0.14 : (projected.isFrontFacing || isFocused ? 1.0 : 0.26))
+                    .scaleEffect(isFocused ? 1.06 : (projected.isFrontFacing ? 1.0 : 0.78))
                     .animation(XCTheme.springQuick, value: hotspotStore.isInteracting)
+                    .animation(XCTheme.springQuick, value: isFocused)
+                    .animation(XCTheme.springQuick, value: projected.showLabel)
                 }
             }
         }
@@ -903,48 +1042,171 @@ struct Vehicle3DStageView: View {
     }
 }
 
+/// 品牌化 3D 车辆加载骨架（工程网格 + G28 侧轮廓扫光 + 真实预加载阶段进度）。
+private struct VehicleLoadingSkeletonView: View {
+    @ObservedObject private var modelCache = VehicleModelCache.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var scanX: CGFloat = -0.25
+
+    var body: some View {
+        let backdrop = colorScheme == .dark ? XCTheme.studioBackdropColorDark : XCTheme.studioBackdropColorLight
+        let lineTint = colorScheme == .dark ? Color.white : XCTheme.primaryText
+
+        ZStack {
+            backdrop.opacity(0.92)
+
+            VStack(spacing: 22) {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    ZStack {
+                        // 工程微网格
+                        Canvas { context, size in
+                            var path = Path()
+                            let step: CGFloat = 24
+                            var x: CGFloat = 0
+                            while x <= size.width {
+                                path.move(to: CGPoint(x: x, y: 0))
+                                path.addLine(to: CGPoint(x: x, y: size.height))
+                                x += step
+                            }
+                            var y: CGFloat = 0
+                            while y <= size.height {
+                                path.move(to: CGPoint(x: 0, y: y))
+                                path.addLine(to: CGPoint(x: size.width, y: y))
+                                y += step
+                            }
+                            context.stroke(path, with: .color(lineTint.opacity(colorScheme == .dark ? 0.05 : 0.06)), lineWidth: 0.5)
+                        }
+
+                        G28SideSilhouetteShape()
+                            .stroke(
+                                lineTint.opacity(colorScheme == .dark ? 0.20 : 0.16),
+                                style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                            )
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+
+                        // 循环蓝色扫光轮廓
+                        G28SideSilhouetteShape()
+                            .stroke(
+                                LinearGradient(
+                                    colors: [.clear, XCTheme.accent, .white.opacity(0.95), XCTheme.accent, .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                            )
+                            .shadow(color: XCTheme.accent.opacity(0.65), radius: 8)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                            .mask {
+                                LinearGradient(
+                                    colors: [.clear, .white, .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: max(68, w * 0.34))
+                                .position(x: w * scanX, y: h * 0.5)
+                            }
+                    }
+                }
+                .frame(maxWidth: 320)
+                .frame(height: 128)
+
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(modelCache.stageText)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(XCTheme.primaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        XCRollingNumberText(
+                            value: "\(Int(modelCache.progressValue * 100))%",
+                            font: XCType.mono,
+                            color: XCTheme.accent
+                        )
+                    }
+
+                    XCScanProgressBar(progress: modelCache.progressValue)
+                }
+                .frame(maxWidth: 260)
+            }
+            .padding(24)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: false)) {
+                scanX = 1.25
+            }
+        }
+    }
+}
+
 private struct HotspotDotView: View {
     let title: String
+    let isFocused: Bool
     let isEmphasized: Bool
     let isFrontFacing: Bool
+    let showLabel: Bool
+    let labelAbove: Bool
 
     @State private var ripple = false
 
     var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle()
-                    .strokeBorder((isEmphasized ? XCTheme.accent : Color.white).opacity(0.55), lineWidth: 1.0)
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(ripple ? 1.25 : 0.85)
-                    .opacity(ripple ? 0.0 : 0.8)
+        ZStack {
+            // 光点本体严格锚定在 ZStack 中心，与 ARView.project 坐标 1:1 重合
+            Circle()
+                .strokeBorder((isEmphasized ? XCTheme.accent : Color.white).opacity(isFocused ? 0.80 : 0.45), lineWidth: isFocused ? 1.3 : 0.9)
+                .frame(width: isFocused ? 28 : 22, height: isFocused ? 28 : 22)
+                .scaleEffect(ripple ? 1.30 : 0.85)
+                .opacity(ripple ? 0.0 : (isFrontFacing || isFocused ? 0.78 : 0.35))
 
-                Circle()
-                    .fill(.ultraThinMaterial)
-                    .frame(width: 18, height: 18)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(isEmphasized ? XCTheme.accent : Color.white.opacity(0.85), lineWidth: 1.4)
-                    )
+            Circle()
+                .fill(.ultraThinMaterial)
+                .frame(width: isFocused ? 20 : 16, height: isFocused ? 20 : 16)
+                .overlay(
+                    Circle()
+                        .strokeBorder(isEmphasized ? XCTheme.accent : Color.white.opacity(0.85), lineWidth: isFocused ? 1.8 : 1.2)
+                )
 
-                Circle()
-                    .fill(isEmphasized ? XCTheme.accent : Color.white)
-                    .frame(width: 6, height: 6)
-            }
+            Circle()
+                .fill(isEmphasized ? XCTheme.accent : Color.white)
+                .frame(width: isFocused ? 7 : 5.5, height: isFocused ? 7 : 5.5)
 
-            if isFrontFacing {
-                Text(title)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(XCTheme.primaryText)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.ultraThinMaterial)
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
-                    .clipShape(Capsule())
+            // 仅在选中或镜头拉近且无碰撞时展开浮动胶囊标签
+            if showLabel {
+                HStack(spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isFocused ? .white : XCTheme.primaryText)
+                        .lineLimit(1)
+                    if isFocused {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.88))
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background {
+                    if isFocused {
+                        Capsule().fill(XCTheme.accent)
+                    } else {
+                        Capsule().fill(.ultraThinMaterial)
+                    }
+                }
+                .overlay(
+                    Capsule()
+                        .strokeBorder(isFocused ? Color.white.opacity(0.32) : Color.white.opacity(0.24), lineWidth: 0.6)
+                )
+                .shadow(color: (isFocused ? XCTheme.accent : Color.black).opacity(0.24), radius: 6, x: 0, y: 2)
+                .fixedSize()
+                .offset(y: labelAbove ? -24 : 24)
+                .transition(.opacity.combined(with: .scale(scale: 0.88)))
             }
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
+            withAnimation(.easeOut(duration: 1.9).repeatForever(autoreverses: false)) {
                 ripple = true
             }
         }

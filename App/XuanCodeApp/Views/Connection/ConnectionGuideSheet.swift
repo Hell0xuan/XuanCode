@@ -47,7 +47,7 @@ struct ConnectionGuideSheet: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("G 系连接前引导")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

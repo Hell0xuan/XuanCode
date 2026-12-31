@@ -6,6 +6,9 @@ import simd
 
 /// 程序化低多边形轿车、无缝影棚地面与车底柔和阴影构建器（iOS 17 安全 API）。
 enum ProceduralSedanBuilder {
+    private static var contactShadowTextureCache: [Bool: TextureResource] = [:]
+    private static var radialFloorGlowTextureCache: [Bool: TextureResource] = [:]
+
     static func buildSedan() -> Entity {
         let root = Entity()
         root.name = "ProceduralSedanFallback"
@@ -273,6 +276,9 @@ enum ProceduralSedanBuilder {
     // MARK: - 程序化贴图生成（CoreGraphics -> TextureResource）
 
     private static func makeContactShadowTexture(isDarkMode: Bool) -> TextureResource? {
+        if let cached = contactShadowTextureCache[isDarkMode] {
+            return cached
+        }
         let width = 256
         let height = 512
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -315,10 +321,17 @@ enum ProceduralSedanBuilder {
         ctx.restoreGState()
 
         guard let cgImage = ctx.makeImage() else { return nil }
-        return try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
+        let tex = try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
+        if let tex {
+            contactShadowTextureCache[isDarkMode] = tex
+        }
+        return tex
     }
 
     private static func makeRadialFloorGlowTexture(isDarkMode: Bool) -> TextureResource? {
+        if let cached = radialFloorGlowTextureCache[isDarkMode] {
+            return cached
+        }
         let size = 256
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
@@ -352,7 +365,11 @@ enum ProceduralSedanBuilder {
         }
 
         guard let cgImage = ctx.makeImage() else { return nil }
-        return try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
+        let tex = try? TextureResource.generate(from: cgImage, options: .init(semantic: .color))
+        if let tex {
+            radialFloorGlowTextureCache[isDarkMode] = tex
+        }
+        return tex
     }
 
     // MARK: - 几何辅助（iOS 17 安全）

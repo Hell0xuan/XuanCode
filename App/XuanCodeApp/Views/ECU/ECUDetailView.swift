@@ -27,7 +27,7 @@ struct ECUDetailView: View {
                     .foregroundStyle(XCTheme.secondaryText)
             }
         }
-        .background(XCTheme.canvas.ignoresSafeArea())
+        .xcFullScreenCanvas()
         .navigationTitle(ecu?.shortName ?? "控制单元")
         .navigationBarTitleDisplayMode(.inline)
     }

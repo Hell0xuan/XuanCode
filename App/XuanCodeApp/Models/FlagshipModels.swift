@@ -177,16 +177,16 @@ enum VehicleHotspotKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 归一化车身局部锚点（车长约 2.35m，前向 +Z，左驾 +X，地面 y=0）
+    /// 归一化车身局部锚点（车长约 2.35m，前向 +Z，左驾 +X，地面 y=0；错开排布保证初始 45° 视角不重叠）
     var localAnchor: SIMD3<Float> {
         switch self {
-        case .headlights:   return SIMD3<Float>(0.34, 0.30, 1.02)
-        case .taillights:   return SIMD3<Float>(0.34, 0.35, -1.03)
-        case .mirrors:      return SIMD3<Float>(0.49, 0.43, 0.22)
-        case .infotainment: return SIMD3<Float>(0.00, 0.44, 0.14)
-        case .cluster:      return SIMD3<Float>(0.21, 0.45, 0.25)
-        case .seats:        return SIMD3<Float>(0.22, 0.38, -0.10)
-        case .climate:      return SIMD3<Float>(-0.08, 0.39, 0.18)
+        case .headlights:   return SIMD3<Float>(0.34, 0.27, 1.02)
+        case .climate:      return SIMD3<Float>(-0.26, 0.34, 0.42)
+        case .infotainment: return SIMD3<Float>(-0.18, 0.57, 0.12)
+        case .cluster:      return SIMD3<Float>(0.22, 0.57, 0.34)
+        case .mirrors:      return SIMD3<Float>(0.52, 0.39, 0.26)
+        case .seats:        return SIMD3<Float>(0.28, 0.46, -0.36)
+        case .taillights:   return SIMD3<Float>(0.34, 0.35, -0.98)
         }
     }
 

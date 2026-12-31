@@ -62,7 +62,7 @@ struct StudioWorkspaceSheet: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("Studio 编码")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

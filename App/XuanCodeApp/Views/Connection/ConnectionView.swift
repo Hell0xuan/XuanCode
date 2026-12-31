@@ -51,7 +51,7 @@ struct ConnectionView: View {
                 .padding(XCSpacing.lg)
                 .padding(.bottom, 12)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("XuanCode")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -67,6 +67,9 @@ struct ConnectionView: View {
             }
             .sheet(isPresented: $showGuide) {
                 ConnectionGuideSheet()
+            }
+            .onAppear {
+                VehicleModelCache.shared.preloadIfNeeded()
             }
         }
     }

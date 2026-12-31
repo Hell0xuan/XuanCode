@@ -51,6 +51,12 @@ final class OrbitCameraController {
         isTouching || isPanning || isPinching
     }
 
+    /// 当用户双指拉近镜头观察细节时返回 true（用于自动显示不重叠的热点标签）。
+    var isZoomedClose: Bool {
+        let span = max(defaultDistance - minDistance, 0.01)
+        return distance <= minDistance + span * 0.42
+    }
+
     init() {
         self.yaw = defaultYaw
         self.pitch = defaultPitch

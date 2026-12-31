@@ -47,7 +47,7 @@ struct HealthHomeView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 96)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("Health 健康")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

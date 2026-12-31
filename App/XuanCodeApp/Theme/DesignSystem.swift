@@ -281,7 +281,26 @@ struct XCStaggeredEntrance: ViewModifier {
     }
 }
 
+/// 全屏底色延续修饰符：铺满安全区外边缘并同步导航栏/状态栏背景，消除黑边与色块断层。
+struct XCFullScreenCanvasModifier: ViewModifier {
+    var color: Color = XCTheme.canvas
+
+    func body(content: Content) -> some View {
+        ZStack {
+            color.ignoresSafeArea()
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollContentBackground(.hidden)
+        .toolbarBackground(color, for: .navigationBar)
+    }
+}
+
 extension View {
+    func xcFullScreenCanvas(_ color: Color = XCTheme.canvas) -> some View {
+        modifier(XCFullScreenCanvasModifier(color: color))
+    }
+
     func xcCard(padding: CGFloat = 14, cornerRadius: CGFloat = XCRadius.md, elevated: Bool = false) -> some View {
         modifier(XCCardModifier(padding: padding, cornerRadius: cornerRadius, elevated: elevated))
     }

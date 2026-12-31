@@ -80,7 +80,7 @@ struct PacketLogView: View {
                 .listStyle(.plain)
             }
         }
-        .background(XCTheme.canvas.ignoresSafeArea())
+        .xcFullScreenCanvas()
         .navigationTitle("报文日志")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

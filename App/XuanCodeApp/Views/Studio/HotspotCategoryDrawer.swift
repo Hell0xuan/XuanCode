@@ -151,7 +151,7 @@ struct HotspotCategoryDrawer: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle(hotspot.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

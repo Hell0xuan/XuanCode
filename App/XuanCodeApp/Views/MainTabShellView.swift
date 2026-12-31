@@ -6,15 +6,26 @@ import XuanCodeCore
 /// - 横屏进入 Drive 驾驶舱时，底部导航自动收敛为极简紧凑切换条
 struct MainTabShellView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.colorScheme) private var colorScheme
     let identity: VehicleIdentity
 
     @Namespace private var tabNamespace
+
+    private var shellBackgroundColor: Color {
+        if appState.activeTab == .studio {
+            return colorScheme == .dark ? XCTheme.studioBackdropColorDark : XCTheme.studioBackdropColorLight
+        }
+        return XCTheme.canvas
+    }
 
     var body: some View {
         GeometryReader { geo in
             let isCompactLandscape = appState.activeTab == .drive && geo.size.width > geo.size.height
 
             ZStack(alignment: .bottom) {
+                shellBackgroundColor
+                    .ignoresSafeArea()
+
                 // Studio 全屏 3D 车辆首页常驻保活
                 VehicleHomeView(identity: identity, isActive: appState.activeTab == .studio)
                     .opacity(appState.activeTab == .studio ? 1 : 0)
@@ -38,6 +49,7 @@ struct MainTabShellView: View {
             }
             .animation(XCTheme.springQuick, value: appState.activeTab)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 

@@ -33,10 +33,11 @@ struct VehicleHomeView: View {
     let identity: VehicleIdentity
     var isActive: Bool = true
 
-    @State private var loadState: VehicleModelLoadState = .loading
+    @State private var loadState: VehicleModelLoadState = VehicleModelCache.shared.isReady ? .loadedUSDZ : .loading
     @State private var resetToken = 0
     @State private var focusRequest: CameraFocusRequest?
     @State private var focusCounter = 0
+    @State private var focusedHotspot: VehicleHotspotKind?
     @State private var showVehicleInfoSheet = false
     @State private var revealVIN = false
 
@@ -48,11 +49,19 @@ struct VehicleHomeView: View {
                 isActive: isActive,
                 resetToken: resetToken,
                 focusRequest: focusRequest,
+                focusedHotspot: focusedHotspot,
                 forceProceduralFallback: appState.forceProceduralFallbackPreview,
-                loadState: $loadState
-            ) { hotspot in
-                openHotspot(hotspot)
-            }
+                loadState: $loadState,
+                onHotspotTapped: { hotspot in
+                    handleHotspotTap(hotspot)
+                },
+                onClearFocusedHotspot: {
+                    withAnimation(XCTheme.springQuick) {
+                        focusedHotspot = nil
+                    }
+                }
+            )
+            .ignoresSafeArea()
 
             // 浮层 UI（使用 Spacer 留出中间全屏车身拖动热区）
             VStack(spacing: 10) {
@@ -87,6 +96,7 @@ struct VehicleHomeView: View {
                     .padding(.bottom, 74)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(item: $appState.selectedHotspot) { hotspot in
             HotspotCategoryDrawer(hotspot: hotspot)
                 .presentationDetents([.medium, .large])
@@ -150,6 +160,7 @@ struct VehicleHomeView: View {
             Button {
                 XCHaptics.light()
                 withAnimation(XCTheme.springQuick) {
+                    focusedHotspot = nil
                     resetToken += 1
                 }
             } label: {
@@ -222,6 +233,7 @@ struct VehicleHomeView: View {
                         label: "大灯"
                     ) {
                         appState.vehicleHardware.headlightsOn.toggle()
+                        focusedHotspot = .headlights
                         focusCamera(yaw: 0.52, pitch: 0.20)
                     }
 
@@ -232,6 +244,7 @@ struct VehicleHomeView: View {
                         label: "刹车灯"
                     ) {
                         appState.vehicleHardware.brakeLightsOn.toggle()
+                        focusedHotspot = .taillights
                         focusCamera(yaw: 2.66, pitch: 0.21)
                     }
 
@@ -242,6 +255,7 @@ struct VehicleHomeView: View {
                         label: "折耳"
                     ) {
                         appState.vehicleHardware.mirrorsFolded.toggle()
+                        focusedHotspot = .mirrors
                         focusCamera(yaw: 1.24, pitch: 0.24)
                     }
                 }
@@ -372,7 +386,7 @@ struct VehicleHomeView: View {
                 }
                 .padding(16)
             }
-            .background(XCTheme.canvas.ignoresSafeArea())
+            .xcFullScreenCanvas()
             .navigationTitle("车辆档案")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -452,10 +466,25 @@ struct VehicleHomeView: View {
 
     // MARK: - 辅助
 
+    private func handleHotspotTap(_ hotspot: VehicleHotspotKind) {
+        if focusedHotspot == hotspot {
+            // 二次点击已选中光点或其标签，打开对应编码分类抽屉
+            openHotspot(hotspot)
+        } else {
+            // 首次点击仅聚焦该部位并显示标签，保持画面干净不遮挡
+            let view = hotspot.focusView
+            withAnimation(XCTheme.springQuick) {
+                focusedHotspot = hotspot
+            }
+            focusCamera(yaw: view.yaw, pitch: view.pitch)
+        }
+    }
+
     private func openHotspot(_ hotspot: VehicleHotspotKind) {
         let view = hotspot.focusView
         focusCamera(yaw: view.yaw, pitch: view.pitch)
         withAnimation(XCTheme.springDrawer) {
+            focusedHotspot = hotspot
             appState.selectedHotspot = hotspot
         }
     }

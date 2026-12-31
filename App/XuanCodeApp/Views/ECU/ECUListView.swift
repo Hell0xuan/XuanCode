@@ -69,7 +69,7 @@ struct ECUListView: View {
                 }
             }
         }
-        .background(XCTheme.canvas.ignoresSafeArea())
+        .xcFullScreenCanvas()
         .navigationTitle("控制单元")
         .searchable(text: $searchText, prompt: "搜索 ECU、地址或 CAFD")
         .toolbar {
