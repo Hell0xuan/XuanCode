@@ -1,0 +1,34 @@
+# XuanCode 编码数据库示例（YAML）
+# 注意：所有 CAFD ID、版本、datagroup、byte 与 mask 均为演示占位数据，
+# 严禁冒充真实车辆编码映射。
+id: demo-yaml-import-v1
+name: G28 LCI YAML 演示库
+schemaVersion: "1.0"
+targetVehicleNote: "2024 G28 LCI 330Li (B48) — DEMO_PLACEHOLDER_ONLY"
+origin: demoPlaceholder
+disclaimer: "仅用于演示与导入流程验证，非真实车辆 CAFD 字节映射。"
+ecus:
+  - ecu: BDC_BODY3
+    cafdId: CAFD_DEMO_BDC3_01
+    cafdVersion: "001.004.002"
+    parameters:
+      - id: yaml-bdc-ambient-mem
+        name: "YAML示例：氛围灯记忆"
+        description: "演示占位参数，mask=0x01"
+        datagroup: 0x3000
+        byte: 0
+        mask: 0x01
+        riskLevel: low
+        isBasicModeExposed: true
+        isDemoPlaceholder: true
+        preconditions:
+          - kind: diagnosticMode
+            description: "需进入诊断模式（不踩刹车连按启动键三次）"
+          - kind: minVoltage
+            description: "电压需 >= 12.4V"
+            thresholdValue: 12.4
+        options:
+          - label: "关闭"
+            value: 0x00
+          - label: "开启"
+            value: 0x01
