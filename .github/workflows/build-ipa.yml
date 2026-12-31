@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p App/XuanCodeApp/Resources/Models
           curl -L --fail -o App/XuanCodeApp/Resources/Models/sedan.usdz \
-            "https://github.com/Hell0xuan/XuanCode/releases/download/model-v2/sedan.usdz"
+            "https://github.com/Hell0xuan/XuanCode/releases/download/model-v3/sedan.usdz"
           ls -lh App/XuanCodeApp/Resources/Models/sedan.usdz
           python3 - <<'PYEOF'
           import zlib, struct
