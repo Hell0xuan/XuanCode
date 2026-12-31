@@ -18,7 +18,7 @@
 ```text
 xuancode/
 ├── project.yml                         # XcodeGen 工程描述（生成 XuanCode.xcodeproj，打包 Models/）
-├── LICENSES.md                         # 第三方素材与 CC0 1.0 许可证声明
+├── LICENSES.md                         # 第三方素材与许可证声明（G20 LCI 碳黑 USDZ）
 ├── .github/workflows/build-ipa.yml     # GitHub Actions：单元测试 + 未签名 IPA 构建上传
 ├── Packages/
 │   └── XuanCodeCore/
@@ -44,7 +44,7 @@ xuancode/
     └── Resources/
         ├── Info.plist
         ├── Assets.xcassets/            # AccentColor + 几何 AppIcon (1024x1024)
-        ├── Models/sedan.usdz           # CC0 1.0 通用黑色轿车 3D 模型（来源 mint.gg，约 4.5MB）
+        ├── Models/sedan.usdz           # G20 LCI 碳黑 USDZ 模型（CI 下载放入，约 2.05×1.30×4.71m）
         └── SampleDatabases/            # 演示占位 JSON/YAML 导入样例
 ```
 
@@ -113,11 +113,11 @@ cp -R build/Build/Products/Release-iphoneos/XuanCode.app build/Payload/
 
 - [x] **全屏连接入口（移除默认 Tab 栏）**：启动先进入全屏 `ConnectionView`，支持选择演示车 / ENET 只读 / BLE 预留通道、查看三阶段连接进度（通道探测 → 读取车辆 → 扫描 ECU）；连接失败时内联展示错误原因并提供“重试连接”及快捷“切换至演示车辆体验”按钮。
 - [x] **连接成功 / 断开弹簧过渡**：`AppRootView` 在连接成功且读取到 `VehicleIdentity` 后，通过可中断弹簧动效过渡到 `VehicleHomeView`；顶部工具栏与页面底部均支持断开连接并弹簧回到全屏连接页。
-- [x] **演示连接统一流程与显式标注**：演示车辆走同一探测/读取/扫描三阶段进度流程，在 3D 卡片角标、车辆标题与横幅处均显式标注“演示车辆 / DEMO PLACEHOLDER”。
-- [x] **RealityKit 3D 轿车展示（iOS 17 兼容）**：打包 CC0 1.0 通用黑色轿车模型 `App/XuanCodeApp/Resources/Models/sedan.usdz`（来源 mint.gg，约 4.5MB），并在 `LICENSES.md` 记录来源与许可证、`project.yml` 显式将 `Resources/Models` 作为 folder reference 打入 App bundle；使用四点影棚灯光与深浅色自适应展厅底色/圆形展台。
-- [x] **跟手轨道手势与自动旋转**：`OrbitCameraController` 实现与手指位移成比例的拖动旋转、帧率无关惯性衰减、俯仰角限幅（`0.06–1.05 rad`，防穿地/翻车）及双指捏合缩放；触摸瞬间立即暂停自动旋转并接管视角，松手闲置 3 秒后平滑恢复缓慢旋转，右下角支持一键复位视角。
-- [x] **模型加载失败程序化降级**：`sedan.usdz` 缺失、损坏或异步加载失败时，自动降级为 `ProceduralSedanBuilder` 构建的低多边形轿车（仅用 iOS 17 安全的 `MeshResource.generateBox` 与 `MeshDescriptor`）并显示轻提示角标，绝不白屏。
-- [x] **车辆概览信息与业务入口**：竖屏深浅色自适应布局展示车型名、VIN（默认打码 + 按需明文切换）、I-Level、在线 ECU 数量与连接方式；提供控制单元列表、备份与数据、原始报文日志入口（复用现有页面并通过 `embedInNavigationStack: false` 避免嵌套 `NavigationStack`）。
+- [x] **演示连接统一流程与单处显式标注**：演示车辆走同一探测/读取/扫描三阶段进度流程，车辆主页仅在顶部标题右侧保留一处“演示车辆 · DEMO”角标（不再在 3D 卡片或底部横幅重复标注）。
+- [x] **RealityKit 3D 车辆展示（iOS 17 兼容）**：沿用 `App/XuanCodeApp/Resources/Models/sedan.usdz` 文件名与加载路径约定（构建时由 CI 下载放入 G20 LCI 碳黑 USDZ，米制、地面 `y=0`、长轴 Z、包围盒约 `2.05×1.30×4.71m`），已在 `LICENSES.md` 更新来源（BMW G20 330i Facelift by KOElkast1007 / Sketchfab Standard License，车漆已改碳黑）。加载后保留 USDZ 自带根节点变换，通过外层容器按包围盒自动居中、落地与缩放适配视口，初始视角调整为左前 45°；采用七灯影棚照明（主光/补光/双轮廓背光/前后顶部柔光/前脸点光）+ 深浅色自适应展台与 IBL 增强，确保碳黑车漆在深色与浅色背景下车身线条清晰。
+- [x] **跟手轨道手势与自动旋转**：`OrbitCameraController` 实现与手指位移成比例的拖动旋转、帧率无关惯性衰减、俯仰角限幅（`0.06–1.05 rad`，防穿地/翻车）及双指捏合缩放；缩放范围与默认视距按包围盒动态配置；触摸瞬间立即暂停自动旋转并接管视角，松手闲置 3 秒后平滑恢复缓慢旋转，右下角支持一键复位视角。
+- [x] **模型加载失败程序化降级**：`sedan.usdz` 缺失、损坏或异步加载失败（含包围盒异常）时，自动降级为 `ProceduralSedanBuilder` 构建的低多边形轿车（仅用 iOS 17 安全的 `MeshResource.generateBox` 与 `MeshDescriptor`），同步按包围盒适配镜头并显示“低多边形降级模型”角标，绝不白屏。
+- [x] **车辆概览界面排版修正**：右上角仅保留纯文字“断开”按钮（移除多余图标与下划线）；车型标题与副标题单行显示（自适应缩放/尾部截断，不再折行）；VIN / I-Level / 在线 ECU / 连接方式四张卡片统一高度与基线对齐，单行展示且 `(DEMO)` 不会单独折行。
 - [x] **禁写与核心层零回归**：未修改 `Packages/XuanCodeCore` 下任何代码，第一期三层硬性禁写保护与全部核心能力保持不变。
 
 ---
@@ -132,7 +132,9 @@ cp -R build/Build/Products/Release-iphoneos/XuanCode.app build/Payload/
 4. 实车 NCD 2.0 / 安全签名保护（如 `DME`、`BDC_BODY3`、`HU_MGU` 等在新 I-Level 下的锁定策略）。
 5. 实车蓄电池电压读取（UDS / 网关读取，当前引导页电压为人工登记滑块）。
 6. 真实 BLE OBD 适配器的 Service/Characteristic UUID、MTU 协商与 CoreBluetooth 通信（第一期仅预留接口）。
-7. macOS / Xcode 16 实际编译、`swift test` 通过率与未签名 IPA 安装运行验证。
+7. macOS / Xcode 16 实际编译、`swift test` 通过率与未签名 IPA 安装运行验证（含 CI 替换为 G20 LCI 碳黑 `sedan.usdz` 后的打包验证）。
+8. 真机 RealityKit 渲染验证：碳黑车漆 G20 LCI `sedan.usdz` 在深色与浅色模式下的七灯影棚光影、轮廓光强度、展台对比度及左前 45° 视口构图（含自动居中/落地与不同长宽比设备适配）。
+9. 真机 UI 排版验证：车辆概览页不同屏幕宽度与 Dynamic Type 下标题单行缩放、右上角纯文字“断开”按钮视觉、四张信息卡片对齐以及“连接/演示/断开/降级”四种状态交互回归。
 
 ---
 

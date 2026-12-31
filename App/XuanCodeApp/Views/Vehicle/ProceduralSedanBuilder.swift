@@ -203,20 +203,20 @@ enum ProceduralSedanBuilder {
         pedestal.name = "StudioPedestal"
 
         let discColor = isDarkMode
-            ? UIColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1.0)
-            : UIColor(red: 0.88, green: 0.90, blue: 0.93, alpha: 1.0)
+            ? UIColor(red: 0.145, green: 0.160, blue: 0.190, alpha: 1.0)
+            : UIColor(red: 0.865, green: 0.888, blue: 0.922, alpha: 1.0)
         let ringColor = isDarkMode
-            ? UIColor(red: 0.20, green: 0.22, blue: 0.26, alpha: 1.0)
-            : UIColor(red: 0.78, green: 0.82, blue: 0.87, alpha: 1.0)
+            ? UIColor(red: 0.30, green: 0.36, blue: 0.46, alpha: 1.0)
+            : UIColor(red: 0.74, green: 0.78, blue: 0.84, alpha: 1.0)
 
         let discMaterial = SimpleMaterial(
             color: discColor,
-            roughness: .float(isDarkMode ? 0.42 : 0.62),
+            roughness: .float(isDarkMode ? 0.38 : 0.58),
             isMetallic: isDarkMode
         )
         let ringMaterial = SimpleMaterial(
             color: ringColor,
-            roughness: .float(0.35),
+            roughness: .float(isDarkMode ? 0.28 : 0.35),
             isMetallic: true
         )
 

@@ -8,16 +8,16 @@ import simd
 /// - 双指捏合缩放；
 /// - 触摸瞬间立即接管并暂停自动旋转，松手闲置数秒后平滑恢复。
 final class OrbitCameraController {
-    // 默认展示视角（前 3/4 角度）
-    let defaultYaw: Float = 0.62
-    let defaultPitch: Float = 0.24
-    let defaultDistance: Float = 3.55
+    // 默认展示视角（左前 45° 展厅视角；模型前向 +Z、左侧 +X、地面 y=0）
+    let defaultYaw: Float = Float.pi / 4
+    let defaultPitch: Float = 0.23
+    private(set) var defaultDistance: Float = 3.40
 
     // 俯仰与缩放限幅
     let minPitch: Float = 0.06
     let maxPitch: Float = 1.05
-    let minDistance: Float = 2.15
-    let maxDistance: Float = 6.0
+    private(set) var minDistance: Float = 2.05
+    private(set) var maxDistance: Float = 5.95
 
     // 惯性与自动旋转参数
     private let maxAngularVelocity: Float = 7.5
@@ -40,6 +40,7 @@ final class OrbitCameraController {
     private var pinchBaseDistance: Float
 
     private var isResetting = false
+    private var hasUserInteracted = false
     private var autoRotateBlend: Float = 0
     private var lastInteractionTime: TimeInterval?
 
@@ -50,9 +51,27 @@ final class OrbitCameraController {
         self.pinchBaseDistance = defaultDistance
     }
 
+    /// 根据已加载模型的包围盒动态配置默认视距与缩放范围。
+    func configureFraming(
+        defaultDistance: Float,
+        minDistance: Float,
+        maxDistance: Float,
+        snapIfUntouched: Bool
+    ) {
+        self.defaultDistance = defaultDistance
+        self.minDistance = minDistance
+        self.maxDistance = maxDistance
+        self.distance = Self.clamp(self.distance, min: minDistance, max: maxDistance)
+        if snapIfUntouched && !hasUserInteracted {
+            self.distance = defaultDistance
+            self.pinchBaseDistance = defaultDistance
+        }
+    }
+
     // MARK: - 触摸与手势交互
 
     func beginTouch() {
+        hasUserInteracted = true
         isTouching = true
         isResetting = false
         yawVelocity = 0
@@ -66,6 +85,7 @@ final class OrbitCameraController {
     }
 
     func beginDrag() {
+        hasUserInteracted = true
         isPanning = true
         isResetting = false
         yawVelocity = 0
@@ -93,6 +113,7 @@ final class OrbitCameraController {
     }
 
     func beginPinch() {
+        hasUserInteracted = true
         isPinching = true
         isResetting = false
         pinchBaseDistance = distance

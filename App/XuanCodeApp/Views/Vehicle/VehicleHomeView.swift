@@ -30,7 +30,6 @@ struct VehicleHomeView: View {
 
     @State private var navigationPath = NavigationPath()
     @State private var revealVIN = false
-    @State private var showGuide = false
 
     private let infoGridColumns = [
         GridItem(.flexible(), spacing: 10),
@@ -43,16 +42,14 @@ struct VehicleHomeView: View {
                 VStack(spacing: 14) {
                     vehicleHeader
 
-                    Vehicle3DShowcaseView(isDemo: identity.isDemoData)
+                    Vehicle3DShowcaseView()
                         .frame(height: 260)
 
                     vehicleInfoGrid
 
                     navigationEntriesSection
 
-                    if identity.isDemoData {
-                        XCDemoBanner(message: DemoVehicleFixture.disclaimer)
-                    } else {
+                    if !identity.isDemoData {
                         XCReadOnlyBanner()
                     }
 
@@ -64,20 +61,18 @@ struct VehicleHomeView: View {
             .navigationTitle("车辆概览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showGuide = true
-                    } label: {
-                        Image(systemName: "checklist")
-                    }
-                    .accessibilityLabel("连接前安全引导")
-
-                    Button(role: .destructive) {
                         Task { await appState.disconnect() }
                     } label: {
                         Text("断开")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .underline(false)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .navigationDestination(for: VehicleRoute.self) { route in
@@ -90,28 +85,54 @@ struct VehicleHomeView: View {
                     PacketLogView(embedInNavigationStack: false)
                 }
             }
-            .sheet(isPresented: $showGuide) {
-                ConnectionGuideSheet()
-            }
         }
     }
 
     private var vehicleHeader: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(identity.modelDescription)
+                Text(cleanDemoSuffix(identity.modelDescription))
                     .font(.title3.weight(.bold))
                     .foregroundStyle(XCTheme.primaryText)
-                Text("\(identity.chassisCode) · \(identity.engineCode)")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .truncationMode(.tail)
+                Text("\(cleanDemoSuffix(identity.chassisCode)) · \(cleanDemoSuffix(identity.engineCode))")
                     .font(.caption)
                     .foregroundStyle(XCTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 8)
             XCBadge(
-                text: identity.isDemoData ? "演示车辆" : "实车只读",
+                text: identity.isDemoData ? "演示车辆 · DEMO" : "实车只读",
                 tone: identity.isDemoData ? .accent : .success
             )
+            .fixedSize()
         }
+    }
+
+    private var connectionMethodLabel: String {
+        if identity.activeProtocol == .demo {
+            return "模拟通道"
+        }
+        let protoShort = identity.activeProtocol == .hsfz ? "HSFZ" : "DoIP"
+        return "\(appState.selectedTransportKind.shortTag) · \(protoShort)"
+    }
+
+    private func cleanDemoSuffix(_ raw: String) -> String {
+        let cleaned = raw
+            .replacingOccurrences(of: "（演示车辆）", with: "")
+            .replacingOccurrences(of: "(演示车辆)", with: "")
+            .replacingOccurrences(of: " (DEMO)", with: "")
+            .replacingOccurrences(of: "(DEMO)", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? raw : cleaned
+    }
+
+    private func preventDemoOrphanWrap(_ raw: String) -> String {
+        raw.replacingOccurrences(of: " (DEMO)", with: "\u{00A0}(DEMO)")
     }
 
     private var vehicleInfoGrid: some View {
@@ -119,7 +140,7 @@ struct VehicleHomeView: View {
             vinInfoCard
             metricCard(
                 title: "I-Level",
-                value: identity.iLevel.current,
+                value: cleanDemoSuffix(identity.iLevel.current),
                 monospaced: true,
                 icon: "cpu.fill"
             )
@@ -131,7 +152,7 @@ struct VehicleHomeView: View {
             )
             metricCard(
                 title: "连接方式",
-                value: "\(appState.selectedTransportKind.shortTag) · \(identity.activeProtocol.displayName)",
+                value: connectionMethodLabel,
                 monospaced: false,
                 icon: "cable.connector"
             )
@@ -139,12 +160,13 @@ struct VehicleHomeView: View {
     }
 
     private var vinInfoCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 Label("VIN", systemImage: "barcode")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(XCTheme.secondaryText)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 4)
                 Button {
                     withAnimation(XCTheme.springQuick) {
                         revealVIN.toggle()
@@ -157,14 +179,16 @@ struct VehicleHomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(revealVIN ? "隐藏 VIN" : "显示完整 VIN")
             }
+            .frame(height: 18)
 
-            Text(revealVIN ? identity.vin : VINMasker.mask(identity.vin))
+            Text(preventDemoOrphanWrap(revealVIN ? identity.vin : VINMasker.mask(identity.vin)))
                 .font(.system(.caption, design: .monospaced).weight(.semibold))
                 .foregroundStyle(XCTheme.primaryText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.72)
+                .truncationMode(.tail)
         }
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 70, maxHeight: 70, alignment: .topLeading)
         .xcCard(padding: 12)
     }
 
@@ -174,23 +198,28 @@ struct VehicleHomeView: View {
         monospaced: Bool,
         icon: String
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(XCTheme.secondaryText)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Label(title, systemImage: icon)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(XCTheme.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 18)
 
-            Text(value)
+            Text(preventDemoOrphanWrap(value))
                 .font(
                     monospaced
                         ? .system(.caption, design: .monospaced).weight(.semibold)
                         : .caption.weight(.semibold)
                 )
                 .foregroundStyle(XCTheme.primaryText)
-                .lineLimit(2)
-                .minimumScaleFactor(0.75)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .truncationMode(.tail)
         }
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 70, maxHeight: 70, alignment: .topLeading)
         .xcCard(padding: 12)
     }
 

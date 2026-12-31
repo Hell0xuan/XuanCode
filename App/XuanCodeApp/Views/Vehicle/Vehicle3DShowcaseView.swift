@@ -93,7 +93,7 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
         var lastResetToken: Int
 
         private let cameraController = OrbitCameraController()
-        private let lookTarget = SIMD3<Float>(0, 0.32, 0)
+        private var lookTarget = SIMD3<Float>(0, 0.30, 0)
 
         private let worldAnchor = AnchorEntity(world: .zero)
         private let cameraEntity = PerspectiveCamera()
@@ -101,8 +101,11 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
         private var pedestalEntity: Entity?
         private var keyLight: DirectionalLight?
         private var fillLight: DirectionalLight?
-        private var rimLight: DirectionalLight?
-        private var topPointLight: PointLight?
+        private var primaryRimLight: DirectionalLight?
+        private var secondaryRimLight: DirectionalLight?
+        private var frontOverheadSoftbox: PointLight?
+        private var rearOverheadSoftbox: PointLight?
+        private var frontAccentLight: PointLight?
 
         private var lastIsDarkMode: Bool?
         private var updateSubscription: Cancellable?
@@ -123,32 +126,52 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             worldAnchor.addChild(cameraEntity)
             updateCameraTransform()
 
-            // 四点影棚照明（含强轮廓背光，确保黑色车漆在深色模式下层次清晰）
+            // 影棚照明 + 双轮廓背光（确保碳黑金属车漆在深色与浅色背景下车身线条清晰）
             let key = DirectionalLight()
-            key.light.color = UIColor(red: 1.0, green: 0.985, blue: 0.96, alpha: 1.0)
+            key.light.color = UIColor(red: 1.0, green: 0.99, blue: 0.97, alpha: 1.0)
             key.shadow = DirectionalLightComponent.Shadow(maximumDistance: 8.0, depthBias: 1.5)
-            key.look(at: .zero, from: SIMD3<Float>(3.2, 4.4, 3.8), relativeTo: nil)
+            key.look(at: .zero, from: SIMD3<Float>(2.8, 4.6, 3.6), relativeTo: nil)
             worldAnchor.addChild(key)
             keyLight = key
 
             let fill = DirectionalLight()
-            fill.light.color = UIColor(red: 0.84, green: 0.91, blue: 1.0, alpha: 1.0)
-            fill.look(at: .zero, from: SIMD3<Float>(-3.6, 2.2, 2.4), relativeTo: nil)
+            fill.light.color = UIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 1.0)
+            fill.look(at: .zero, from: SIMD3<Float>(-3.8, 2.4, 2.8), relativeTo: nil)
             worldAnchor.addChild(fill)
             fillLight = fill
 
-            let rim = DirectionalLight()
-            rim.light.color = UIColor(red: 0.80, green: 0.89, blue: 1.0, alpha: 1.0)
-            rim.look(at: .zero, from: SIMD3<Float>(-2.0, 2.6, -4.2), relativeTo: nil)
-            worldAnchor.addChild(rim)
-            rimLight = rim
+            let primaryRim = DirectionalLight()
+            primaryRim.light.color = UIColor(red: 0.78, green: 0.88, blue: 1.0, alpha: 1.0)
+            primaryRim.look(at: .zero, from: SIMD3<Float>(3.0, 2.8, -4.0), relativeTo: nil)
+            worldAnchor.addChild(primaryRim)
+            primaryRimLight = primaryRim
 
-            let top = PointLight()
-            top.light.color = UIColor.white
-            top.light.attenuationRadius = 10.0
-            top.position = SIMD3<Float>(0, 2.6, 0.2)
-            worldAnchor.addChild(top)
-            topPointLight = top
+            let secondaryRim = DirectionalLight()
+            secondaryRim.light.color = UIColor(red: 0.86, green: 0.93, blue: 1.0, alpha: 1.0)
+            secondaryRim.look(at: .zero, from: SIMD3<Float>(-3.2, 2.3, -3.6), relativeTo: nil)
+            worldAnchor.addChild(secondaryRim)
+            secondaryRimLight = secondaryRim
+
+            let frontSoftbox = PointLight()
+            frontSoftbox.light.color = UIColor(red: 0.97, green: 0.985, blue: 1.0, alpha: 1.0)
+            frontSoftbox.light.attenuationRadius = 8.0
+            frontSoftbox.position = SIMD3<Float>(0.15, 2.25, 0.85)
+            worldAnchor.addChild(frontSoftbox)
+            frontOverheadSoftbox = frontSoftbox
+
+            let rearSoftbox = PointLight()
+            rearSoftbox.light.color = UIColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1.0)
+            rearSoftbox.light.attenuationRadius = 8.0
+            rearSoftbox.position = SIMD3<Float>(-0.15, 2.25, -0.75)
+            worldAnchor.addChild(rearSoftbox)
+            rearOverheadSoftbox = rearSoftbox
+
+            let frontAccent = PointLight()
+            frontAccent.light.color = UIColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 1.0)
+            frontAccent.light.attenuationRadius = 5.5
+            frontAccent.position = SIMD3<Float>(1.1, 0.65, 2.35)
+            worldAnchor.addChild(frontAccent)
+            frontAccentLight = frontAccent
 
             // 模型挂载容器
             worldAnchor.addChild(modelContainer)
@@ -162,14 +185,18 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             lastIsDarkMode = isDarkMode
 
             let bgColor = isDarkMode
-                ? UIColor(red: 0.07, green: 0.075, blue: 0.09, alpha: 1.0)
+                ? UIColor(red: 0.095, green: 0.105, blue: 0.130, alpha: 1.0)
                 : UIColor(red: 0.915, green: 0.930, blue: 0.952, alpha: 1.0)
             arView.environment.background = .color(bgColor)
+            arView.environment.lighting.intensityExponent = isDarkMode ? 0.85 : 0.45
 
-            keyLight?.light.intensity = isDarkMode ? 2400 : 2800
-            fillLight?.light.intensity = isDarkMode ? 1200 : 1400
-            rimLight?.light.intensity = isDarkMode ? 2600 : 1800
-            topPointLight?.light.intensity = isDarkMode ? 1600 : 1100
+            keyLight?.light.intensity = isDarkMode ? 3200 : 3600
+            fillLight?.light.intensity = isDarkMode ? 1800 : 2000
+            primaryRimLight?.light.intensity = isDarkMode ? 4200 : 2600
+            secondaryRimLight?.light.intensity = isDarkMode ? 3200 : 2000
+            frontOverheadSoftbox?.light.intensity = isDarkMode ? 42_000 : 28_000
+            rearOverheadSoftbox?.light.intensity = isDarkMode ? 42_000 : 28_000
+            frontAccentLight?.light.intensity = isDarkMode ? 14_000 : 10_000
 
             pedestalEntity?.removeFromParent()
             let newPedestal = ProceduralSedanBuilder.buildStudioPedestal(isDarkMode: isDarkMode)
@@ -260,29 +287,34 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
         private func installUSDZEntity(_ entity: Entity) {
             modelContainer.children.forEach { $0.removeFromParent() }
 
-            let bounds = entity.visualBounds(relativeTo: nil)
-            let extents = bounds.extents
+            // 保留 USDZ 自带根节点变换，通过外层容器统一测量、缩放与居中落地。
+            let rawContainer = Entity()
+            rawContainer.addChild(entity)
+
+            let rawBounds = rawContainer.visualBounds(relativeTo: rawContainer)
+            let extents = rawBounds.extents
             let maxDimension = max(extents.x, max(extents.y, extents.z))
             guard maxDimension.isFinite && maxDimension > 0.001 else {
                 installProceduralFallback(reason: "USDZ 模型包围盒异常")
                 return
             }
 
-            let targetLength: Float = 2.2
+            let targetLength: Float = 2.35
             let scale = targetLength / maxDimension
             let wrapper = Entity()
-            wrapper.addChild(entity)
+            wrapper.addChild(rawContainer)
 
-            entity.scale = SIMD3<Float>(repeating: scale)
-            let scaledBounds = entity.visualBounds(relativeTo: wrapper)
+            rawContainer.scale = SIMD3<Float>(repeating: scale)
+            let scaledBounds = rawContainer.visualBounds(relativeTo: wrapper)
             let center = scaledBounds.center
-            entity.position = SIMD3<Float>(
+            rawContainer.position = SIMD3<Float>(
                 -center.x,
                 -scaledBounds.min.y,
                 -center.z
             )
 
             modelContainer.addChild(wrapper)
+            fitCamera(for: scaledBounds.extents)
             setLoadState(.loadedUSDZ)
         }
 
@@ -290,7 +322,48 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
             modelContainer.children.forEach { $0.removeFromParent() }
             let fallback = ProceduralSedanBuilder.buildSedan()
             modelContainer.addChild(fallback)
+            let bounds = fallback.visualBounds(relativeTo: modelContainer)
+            fitCamera(for: bounds.extents)
             setLoadState(.fallbackProcedural(reason))
+        }
+
+        private func fitCamera(for extents: SIMD3<Float>) {
+            guard extents.x.isFinite && extents.y.isFinite && extents.z.isFinite else { return }
+
+            let aspect: Float
+            if let bounds = hostedView?.bounds, bounds.width > 10, bounds.height > 10 {
+                aspect = Float(bounds.width / bounds.height)
+            } else {
+                aspect = 1.38
+            }
+
+            let fovYRad = Float(38.0 * .pi / 180.0)
+            let tanHalfV = tan(fovYRad * 0.5)
+            let tanHalfH = tanHalfV * aspect
+
+            let cos45: Float = cos(.pi / 4)
+            let halfWidth45 = 0.5 * (extents.x * cos45 + extents.z * cos45)
+            let halfWidthSide = 0.5 * max(extents.x, extents.z)
+            let fitHalfW = max(halfWidth45, halfWidthSide * 0.96)
+            let distH = (fitHalfW / 0.74) / max(tanHalfH, 0.1)
+
+            let pitch = cameraController.defaultPitch
+            let fitHalfV = 0.5 * (extents.y * cos(pitch) + max(extents.x, extents.z) * sin(pitch))
+            let distV = (fitHalfV / 0.62) / max(tanHalfV, 0.1)
+
+            let defaultDist = min(max(max(distH, distV), 2.85), 4.60)
+            let boundingRadius = 0.5 * simd_length(extents)
+            let minDist = max(boundingRadius * 1.55, 2.0)
+            let maxDist = max(boundingRadius * 4.6, 5.8)
+
+            lookTarget = SIMD3<Float>(0, max(extents.y * 0.46, 0.28), 0)
+            cameraController.configureFraming(
+                defaultDistance: defaultDist,
+                minDistance: minDist,
+                maxDistance: maxDist,
+                snapIfUntouched: true
+            )
+            updateCameraTransform()
         }
 
         private func setLoadState(_ state: VehicleModelLoadState) {
@@ -355,9 +428,8 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
     }
 }
 
-/// 车辆页 3D 轿车展示外壳（含状态角标、手势提示与视角复位按钮）。
+/// 车辆页 3D 轿车展示外壳（含降级角标、手势提示与视角复位按钮）。
 struct Vehicle3DShowcaseView: View {
-    let isDemo: Bool
     var forceProceduralFallback: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
@@ -390,14 +462,8 @@ struct Vehicle3DShowcaseView: View {
 
             VStack {
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        overlayBadge(
-                            text: isDemo ? "演示车辆 · DEMO" : "实车只读",
-                            tint: isDemo ? XCTheme.accent : .green
-                        )
-                        if loadState.isFallback {
-                            overlayBadge(text: "低多边形降级模型", tint: .orange)
-                        }
+                    if loadState.isFallback {
+                        overlayBadge(text: "低多边形降级模型", tint: .orange)
                     }
                     Spacer()
                 }
@@ -438,7 +504,7 @@ struct Vehicle3DShowcaseView: View {
         }
         .background(
             colorScheme == .dark
-                ? Color(red: 0.07, green: 0.075, blue: 0.09)
+                ? Color(red: 0.095, green: 0.105, blue: 0.130)
                 : Color(red: 0.915, green: 0.930, blue: 0.952)
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
