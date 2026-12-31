@@ -1,0 +1,99 @@
+name: Build Unsigned IPA
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  test-and-build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run XuanCodeCore unit tests
+        working-directory: Packages/XuanCodeCore
+        run: swift test --enable-code-coverage
+
+      - name: Fetch CC0 3D model and generate app icon
+        run: |
+          mkdir -p App/XuanCodeApp/Resources/Models
+          curl -L --fail -o App/XuanCodeApp/Resources/Models/sedan.usdz \
+            "https://mint.gg/free-3d-models/download/black-sedan-car.usdz"
+          ls -lh App/XuanCodeApp/Resources/Models/sedan.usdz
+          python3 - <<'PYEOF'
+          import zlib, struct
+          W=H=1024
+          rows=[]
+          for y in range(H):
+              row=bytearray([0])
+              t=y/H
+              r=int(0+10*t); g=int(70+40*t); b=int(200+55*t)
+              for x in range(W):
+                  # simple white steering-wheel-ish ring in center
+                  dx=x-512; dy=y-512; d=(dx*dx+dy*dy)**0.5
+                  if 300<d<360 or (abs(dy)<28 and abs(dx)<320) or (abs(dx)<28 and 0<dy<320):
+                      row+=bytes([255,255,255])
+                  else:
+                      row+=bytes([r,g,b])
+              rows.append(bytes(row))
+          raw=b''.join(rows)
+          def chunk(tag,data):
+              c=struct.pack('>I',len(data))+tag+data
+              return c+struct.pack('>I',zlib.crc32(tag+data)&0xffffffff)
+          png=b'\x89PNG\r\n\x1a\n'
+          png+=chunk(b'IHDR',struct.pack('>IIBBBBB',W,H,8,2,0,0,0))
+          png+=chunk(b'IDAT',zlib.compress(raw,6))
+          png+=chunk(b'IEND',b'')
+          open('App/XuanCodeApp/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png','wb').write(png)
+          print('icon bytes',len(png))
+          PYEOF
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (iphoneos)
+        run: |
+          xcodebuild \
+            -project XuanCode.xcodeproj \
+            -scheme XuanCode \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/XuanCode.app"
+          test -d "$APP_PATH"
+          rm -rf build/Payload build/XuanCode-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -r -y XuanCode-unsigned.ipa Payload
+          unzip -l XuanCode-unsigned.ipa | head -n 40
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XuanCode-unsigned-ipa
+          path: build/XuanCode-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
