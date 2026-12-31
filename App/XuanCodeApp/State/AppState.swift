@@ -622,7 +622,7 @@ final class AppState: ObservableObject {
             diffText = "共 \(outcome.diffs.count) 处字节变更，已通过回读校验"
         } else if outcome.finalPhase == .rolledBack {
             title = "\(ecu.shortName) Dry-Run 自动回滚"
-            diffText = "检测到回读差异，已恢复备份 \(outcome.backup.shortChecksum)"
+            diffText = "检测到回读差异，已恢复备份 \(outcome.backup?.shortChecksum ?? "N/A")"
         } else {
             title = "\(ecu.shortName) Dry-Run 终止"
             diffText = outcome.errorMessage ?? "执行未完成"
@@ -631,7 +631,7 @@ final class AppState: ObservableObject {
             title: title,
             subtitle: "\(ecu.shortName) · \(ecu.cafd.formatted)",
             diffSummary: diffText,
-            checksumShort: outcome.backup.shortChecksum.uppercased(),
+            checksumShort: outcome.backup?.shortChecksum.uppercased() ?? "N/A",
             isRollback: outcome.finalPhase == .rolledBack,
             snapshotHardware: vehicleHardware,
             snapshotPresetID: activePresetID

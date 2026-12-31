@@ -192,9 +192,9 @@ struct Vehicle3DRealityRepresentable: UIViewRepresentable {
 
         // 可动态调节材质/姿态的实体缓存
         private var paintEntities: [ModelEntity] = []
-        private var headlightEntities: [(entity: ModelEntity, original: [any Material])] = []
-        private var taillightEntities: [(entity: ModelEntity, original: [any Material])] = []
-        private var mirrorLightEntities: [(entity: ModelEntity, original: [any Material])] = []
+        private var headlightEntities: [(entity: ModelEntity, original: [any RealityKit.Material])] = []
+        private var taillightEntities: [(entity: ModelEntity, original: [any RealityKit.Material])] = []
+        private var mirrorLightEntities: [(entity: ModelEntity, original: [any RealityKit.Material])] = []
         private var mirrorPivotLeft: Entity?
         private var mirrorPivotRight: Entity?
         private var currentMirrorFoldAmount: Float = 0.0
