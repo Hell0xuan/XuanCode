@@ -25,11 +25,11 @@ jobs:
         working-directory: Packages/XuanCodeCore
         run: swift test --enable-code-coverage
 
-      - name: Fetch CC0 3D model and generate app icon
+      - name: Fetch vehicle model and generate app icon
         run: |
           mkdir -p App/XuanCodeApp/Resources/Models
           curl -L --fail -o App/XuanCodeApp/Resources/Models/sedan.usdz \
-            "https://mint.gg/free-3d-models/download/black-sedan-car.usdz"
+            "https://github.com/Hell0xuan/XuanCode/releases/download/model-v1/sedan.usdz"
           ls -lh App/XuanCodeApp/Resources/Models/sedan.usdz
           python3 - <<'PYEOF'
           import zlib, struct
