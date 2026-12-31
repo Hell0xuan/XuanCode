@@ -94,8 +94,25 @@ final class AppState: ObservableObject {
     @Published var backups: [ECUBackup] = []
     @Published var packetLogs: [RawPacketLogEntry] = []
 
-    // 布局偏好
+    // 布局偏好与旗舰状态
     @Published var useGridLayout = false
+    @Published var hasFinishedLaunchSplash = false
+    @Published var showConnectionScanOverlay = false
+    @Published var activeTab: MainTab = .studio
+    @Published var vehicleHardware = VehicleHardwareDemoState()
+    @Published var selectedHotspot: VehicleHotspotKind?
+    @Published var activePresetID: String?
+    @Published var codingTimeline: [CodingTimelineEvent] = CodingTimelineEvent.makeInitialDemoEvents()
+    @Published var dtcRecords: [DemoDTCRecord] = DemoDTCRecord.initialDemoRecords
+    @Published var maintenanceItems: [MaintenanceItem] = MaintenanceItem.initialDemoItems
+    @Published var drivingLogs: [DrivingLogEntry] = DrivingLogEntry.initialDemoLogs
+    @Published var checkedRetrofitPartIDs: Set<String> = []
+    @Published var studioSearchQuery: String = ""
+    @Published var showStudioDrawer = false
+    @Published var studioInitialSection: Int = 0
+    @Published var forceProceduralFallbackPreview = false
+    @Published var isHealthScanning = false
+    @Published var lastHealthScanDate: Date = Date()
 
     // 核心服务实例
     private let packetLogger = PacketLogRecorder()
@@ -204,10 +221,13 @@ final class AppState: ObservableObject {
                 vehicleIdentity = identity
                 ecus = scanned
                 stagedDataGroupsByECU.removeAll()
+                activeTab = .studio
+                showConnectionScanOverlay = true
                 statusBannerMessage = identity.isDemoData
                     ? "已连接演示车辆（非真车数据）"
                     : "已连接真车（第一期只读模式：\(proto.displayName)）"
             }
+            XCHaptics.success()
             await refreshPacketLogs()
         } catch {
             withAnimation(XCTheme.springQuick) {
@@ -216,6 +236,7 @@ final class AppState: ObservableObject {
                 vehicleIdentity = nil
                 ecus = []
             }
+            XCHaptics.error()
             await refreshPacketLogs()
         }
     }
@@ -231,8 +252,13 @@ final class AppState: ObservableObject {
             vehicleIdentity = nil
             ecus = []
             stagedDataGroupsByECU.removeAll()
+            showConnectionScanOverlay = false
+            selectedHotspot = nil
+            showStudioDrawer = false
+            activeTab = .studio
             statusBannerMessage = "已断开连接"
         }
+        XCHaptics.soft()
         await refreshPacketLogs()
     }
 
@@ -499,5 +525,203 @@ final class AppState: ObservableObject {
         } catch {
             return nil
         }
+    }
+
+    // MARK: - 旗舰模块动作（开机动画 / 预设包 / 时间线 / 健康报告 / 实验室联动）
+
+    func completeLaunchSplash() {
+        guard !hasFinishedLaunchSplash else { return }
+        withAnimation(XCTheme.springStandard) {
+            hasFinishedLaunchSplash = true
+        }
+    }
+
+    func openStudioWorkspace(section: Int = 0, searchQuery: String? = nil) {
+        if let searchQuery {
+            studioSearchQuery = searchQuery
+        }
+        studioInitialSection = section
+        withAnimation(XCTheme.springStandard) {
+            activeTab = .studio
+            selectedHotspot = nil
+            showStudioDrawer = true
+        }
+        XCHaptics.light()
+    }
+
+    func applyStylePreset(_ preset: StylePresetPack) {
+        let previousHardware = vehicleHardware
+        withAnimation(XCTheme.springStandard) {
+            vehicleHardware = preset.previewHardware
+            activePresetID = preset.id
+        }
+
+        if isDemoConnected {
+            var stagedSummaries: [String] = []
+            for target in preset.targets {
+                guard let ecu = ecus.first(where: { $0.shortName == target.ecuShortName }),
+                      let param = ruleSet(for: ecu)?.parameters.first(where: { $0.id == target.parameterID }) else {
+                    continue
+                }
+                stageParameterValue(ecu: ecu, parameter: param, value: target.value)
+                stagedSummaries.append(target.summary)
+            }
+
+            let shortHash = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).uppercased()
+            let event = CodingTimelineEvent(
+                title: "应用「\(preset.name) \(preset.englishName)」预设包",
+                subtitle: "已暂存 \(stagedSummaries.count) 项演示参数 · 联动 3D 外观",
+                diffSummary: stagedSummaries.prefix(2).joined(separator: " · "),
+                checksumShort: shortHash,
+                isRollback: false,
+                snapshotHardware: previousHardware,
+                snapshotPresetID: activePresetID
+            )
+            withAnimation(XCTheme.springStandard) {
+                codingTimeline.insert(event, at: 0)
+                statusBannerMessage = "已应用「\(preset.name)」预设包（DEMO 暂存）"
+            }
+            XCHaptics.success()
+        } else {
+            lastErrorMessage = "当前为真车只读模式：已仅预览「\(preset.name)」的 3D 外观效果，未修改任何车辆字节。"
+            XCHaptics.warning()
+        }
+    }
+
+    func rollbackTimeline(to event: CodingTimelineEvent) {
+        guard isDemoConnected else {
+            lastErrorMessage = "第一期真车只读模式禁止回滚写入，仅支持导出备份。"
+            XCHaptics.warning()
+            return
+        }
+        withAnimation(XCTheme.springStandard) {
+            stagedDataGroupsByECU.removeAll()
+            vehicleHardware = event.snapshotHardware
+            activePresetID = event.snapshotPresetID
+            let rollbackHash = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).uppercased()
+            let log = CodingTimelineEvent(
+                title: "已回滚至：\(event.title)",
+                subtitle: "DEMO 状态回滚 · 清除当前未提交暂存",
+                diffSummary: "基准校验码 \(event.checksumShort) → 新快照 \(rollbackHash)",
+                checksumShort: rollbackHash,
+                isRollback: true,
+                snapshotHardware: event.snapshotHardware,
+                snapshotPresetID: event.snapshotPresetID
+            )
+            codingTimeline.insert(log, at: 0)
+            statusBannerMessage = "已演示回滚至「\(event.title)」"
+        }
+        XCHaptics.success()
+    }
+
+    func recordDryRunTimelineEntry(ecu: ECUDescriptor, outcome: WriteOutcome) {
+        let title: String
+        let diffText: String
+        if outcome.finalPhase == .completed {
+            title = "\(ecu.shortName) Dry-Run 完成"
+            diffText = "共 \(outcome.diffs.count) 处字节变更，已通过回读校验"
+        } else if outcome.finalPhase == .rolledBack {
+            title = "\(ecu.shortName) Dry-Run 自动回滚"
+            diffText = "检测到回读差异，已恢复备份 \(outcome.backup.shortChecksum)"
+        } else {
+            title = "\(ecu.shortName) Dry-Run 终止"
+            diffText = outcome.errorMessage ?? "执行未完成"
+        }
+        let entry = CodingTimelineEvent(
+            title: title,
+            subtitle: "\(ecu.shortName) · \(ecu.cafd.formatted)",
+            diffSummary: diffText,
+            checksumShort: outcome.backup.shortChecksum.uppercased(),
+            isRollback: outcome.finalPhase == .rolledBack,
+            snapshotHardware: vehicleHardware,
+            snapshotPresetID: activePresetID
+        )
+        withAnimation(XCTheme.springStandard) {
+            codingTimeline.insert(entry, at: 0)
+        }
+    }
+
+    // MARK: - 健康模块计算与报告导出
+
+    var healthScore: Int {
+        let base = 100
+        let dtcPenalty = dtcRecords
+            .filter { !$0.isAcknowledged }
+            .reduce(0) { $0 + $1.severity.penaltyScore }
+        let voltagePenalty = preconditions.batteryVoltageVolts < 12.2 ? 6 : (preconditions.batteryVoltageVolts < 12.4 ? 2 : 0)
+        let maintenancePenalty = maintenanceItems.filter(\.isUrgent).count * 2
+        return max(45, min(100, base - dtcPenalty - voltagePenalty - maintenancePenalty))
+    }
+
+    var activeDTCCount: Int {
+        dtcRecords.filter { !$0.isAcknowledged }.count
+    }
+
+    func toggleAcknowledgeDTC(id: String) {
+        guard let idx = dtcRecords.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(XCTheme.springQuick) {
+            dtcRecords[idx].isAcknowledged.toggle()
+        }
+        XCHaptics.selection()
+    }
+
+    func rescanHealthDemo() async {
+        guard !isHealthScanning else { return }
+        withAnimation(XCTheme.springQuick) {
+            isHealthScanning = true
+        }
+        XCHaptics.light()
+        try? await Task.sleep(nanoseconds: 650_000_000)
+        withAnimation(XCTheme.springStandard) {
+            lastHealthScanDate = Date()
+            isHealthScanning = false
+        }
+        XCHaptics.success()
+    }
+
+    func generateHealthReportText() -> String {
+        let vin = vehicleIdentity.map { VINMasker.mask($0.vin) } ?? "未连接"
+        let model = vehicleIdentity?.modelDescription ?? "2024 G28 LCI 330Li · B48"
+        let iLevel = vehicleIdentity?.iLevel.current ?? "未知"
+        let dateStr = lastHealthScanDate.formatted(date: .abbreviated, time: .shortened)
+
+        var lines: [String] = [
+            "XuanCode 车辆健康体检报告（DEMO 演示数据）",
+            "========================================",
+            "生成时间：\(dateStr)",
+            "车型：\(model)",
+            "VIN（打码）：\(vin)",
+            "I-Level：\(iLevel)",
+            "健康综合评分：\(healthScore) / 100",
+            "静态参考电压：\(String(format: "%.1fV", preconditions.batteryVoltageVolts))",
+            "在线控制单元：\(ecus.count) 个",
+            "",
+            "一、故障码大白话解读（共 \(dtcRecords.count) 条）"
+        ]
+        for dtc in dtcRecords {
+            let state = dtc.isAcknowledged ? "[已阅]" : "[待关注]"
+            lines.append("- \(state) \(dtc.code) (\(dtc.ecuShortName) · \(dtc.severity.label))：\(dtc.title)")
+            lines.append("  解读：\(dtc.plainExplanation)")
+            lines.append("  预估费用（演示）：\(dtc.estimatedCostRange)")
+        }
+        lines.append("")
+        lines.append("二、CBS 保养提醒")
+        for item in maintenanceItems {
+            lines.append("- \(item.title)：剩余 \(item.remainingKM) km / \(item.remainingDays) 天（\(item.note)）")
+        }
+        lines.append("")
+        lines.append("注：本报告含演示占位数据，真车维修决策请以实车诊断仪读取与专业技师检查为准。")
+        return lines.joined(separator: "\n")
+    }
+
+    func toggleRetrofitPart(_ partID: String) {
+        withAnimation(XCTheme.springQuick) {
+            if checkedRetrofitPartIDs.contains(partID) {
+                checkedRetrofitPartIDs.remove(partID)
+            } else {
+                checkedRetrofitPartIDs.insert(partID)
+            }
+        }
+        XCHaptics.selection()
     }
 }

@@ -75,6 +75,7 @@ struct ECUListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    XCHaptics.selection()
                     withAnimation(XCTheme.springStandard) {
                         appState.useGridLayout.toggle()
                     }
@@ -92,20 +93,12 @@ struct ECUListView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "cpu")
-                .font(.system(size: 40))
-                .foregroundStyle(XCTheme.secondaryText)
-            Text("尚未连接车辆")
-                .font(.headline)
-                .foregroundStyle(XCTheme.primaryText)
-            Text("请在“连接”页选择演示车或 ENET 只读连接后查看控制单元。")
-                .font(.caption)
-                .foregroundStyle(XCTheme.secondaryText)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 36)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        XCBrandedStateView(
+            style: .empty,
+            icon: "cpu",
+            title: "尚未建立车辆连接",
+            subtitle: "请在连接页选择演示车辆或 ENET 只读通道后查看控制单元。"
+        )
     }
 
     private func ecuListRow(_ ecu: ECUDescriptor) -> some View {

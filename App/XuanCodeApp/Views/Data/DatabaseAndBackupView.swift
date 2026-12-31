@@ -207,20 +207,12 @@ struct DatabaseAndBackupView: View {
     private var backupsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             if appState.backups.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "externaldrive")
-                        .font(.system(size: 32))
-                        .foregroundStyle(XCTheme.secondaryText)
-                    Text("暂无备份记录")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(XCTheme.primaryText)
-                    Text("在控制单元详情页点击“立即备份”或执行 Dry-Run 时会自动生成 SHA-256 备份。")
-                        .font(.caption)
-                        .foregroundStyle(XCTheme.secondaryText)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
+                XCBrandedStateView(
+                    style: .empty,
+                    icon: "externaldrive",
+                    title: "还没有备份档案",
+                    subtitle: "在控制单元详情页点击「立即备份」或执行 Dry-Run 时将自动生成 SHA-256 备份。"
+                )
                 .xcCard()
             } else {
                 ForEach(appState.backups) { backup in

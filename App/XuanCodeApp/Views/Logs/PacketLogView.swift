@@ -41,19 +41,12 @@ struct PacketLogView: View {
             }
 
             if filteredLogs.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.system(size: 36))
-                        .foregroundStyle(XCTheme.secondaryText)
-                    Text("暂无原始报文日志")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(XCTheme.primaryText)
-                    Text("建立演示或 ENET 连接后，所有 HSFZ / DoIP / UDS 收发报文将记录于此。")
-                        .font(.caption)
-                        .foregroundStyle(XCTheme.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 36)
-                }
+                XCBrandedStateView(
+                    style: .empty,
+                    icon: "waveform.path.ecg",
+                    title: "当前筛选下暂无报文",
+                    subtitle: "建立演示或 ENET 只读连接后，所有 HSFZ / DoIP / UDS 收发记录将实时留痕。"
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(filteredLogs) { entry in

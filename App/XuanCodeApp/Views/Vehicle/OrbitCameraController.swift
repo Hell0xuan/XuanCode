@@ -40,14 +40,24 @@ final class OrbitCameraController {
     private var pinchBaseDistance: Float
 
     private var isResetting = false
+    private var targetYaw: Float = Float.pi / 4
+    private var targetPitch: Float = 0.23
+    private var targetDistance: Float = 3.40
     private var hasUserInteracted = false
     private var autoRotateBlend: Float = 0
     private var lastInteractionTime: TimeInterval?
+
+    var isUserInteracting: Bool {
+        isTouching || isPanning || isPinching
+    }
 
     init() {
         self.yaw = defaultYaw
         self.pitch = defaultPitch
         self.distance = defaultDistance
+        self.targetYaw = defaultYaw
+        self.targetPitch = defaultPitch
+        self.targetDistance = defaultDistance
         self.pinchBaseDistance = defaultDistance
     }
 
@@ -133,6 +143,23 @@ final class OrbitCameraController {
     }
 
     func requestReset() {
+        targetYaw = defaultYaw
+        targetPitch = defaultPitch
+        targetDistance = defaultDistance
+        isResetting = true
+        yawVelocity = 0
+        pitchVelocity = 0
+        autoRotateBlend = 0
+    }
+
+    func focus(yaw newYaw: Float, pitch newPitch: Float, distance newDistance: Float? = nil) {
+        targetYaw = newYaw
+        targetPitch = Self.clamp(newPitch, min: minPitch, max: maxPitch)
+        if let newDistance {
+            targetDistance = Self.clamp(newDistance, min: minDistance, max: maxDistance)
+        } else {
+            targetDistance = distance
+        }
         isResetting = true
         yawVelocity = 0
         pitchVelocity = 0
@@ -149,15 +176,15 @@ final class OrbitCameraController {
 
         if isResetting {
             let lerpFactor = 1.0 - exp(-10.0 * dt)
-            let yawDiff = Self.shortestAngleDelta(from: yaw, to: defaultYaw)
+            let yawDiff = Self.shortestAngleDelta(from: yaw, to: targetYaw)
             yaw += yawDiff * lerpFactor
-            pitch += (defaultPitch - pitch) * lerpFactor
-            distance += (defaultDistance - distance) * lerpFactor
+            pitch += (targetPitch - pitch) * lerpFactor
+            distance += (targetDistance - distance) * lerpFactor
 
-            if abs(yawDiff) < 0.004 && abs(defaultPitch - pitch) < 0.004 && abs(defaultDistance - distance) < 0.01 {
-                yaw = defaultYaw
-                pitch = defaultPitch
-                distance = defaultDistance
+            if abs(yawDiff) < 0.004 && abs(targetPitch - pitch) < 0.004 && abs(targetDistance - distance) < 0.01 {
+                yaw = targetYaw
+                pitch = targetPitch
+                distance = targetDistance
                 isResetting = false
                 lastInteractionTime = now
             }

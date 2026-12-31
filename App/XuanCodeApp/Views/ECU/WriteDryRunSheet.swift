@@ -31,9 +31,13 @@ struct WriteDryRunSheet: View {
                     } else if let session {
                         confirmationView(session)
                     } else {
-                        ProgressView("正在执行安全门禁校验与强制备份…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
+                        XCBrandedStateView(
+                            style: .loading,
+                            icon: "shield.checkered",
+                            title: "正在校验安全门禁",
+                            subtitle: "自动创建写前强制备份并生成逐字节 Diff 预览"
+                        )
+                        .xcCard()
                     }
                 }
                 .padding(16)
@@ -184,6 +188,14 @@ struct WriteDryRunSheet: View {
                         session: session,
                         simulateReadbackMismatch: simulateReadbackMismatch
                     )
+                    appState.recordDryRunTimelineEntry(ecu: ecu, outcome: result)
+                    if result.finalPhase == .completed {
+                        XCHaptics.success()
+                    } else if result.finalPhase == .rolledBack {
+                        XCHaptics.warning()
+                    } else {
+                        XCHaptics.error()
+                    }
                     withAnimation(XCTheme.springStandard) {
                         outcome = result
                         isRunning = false
