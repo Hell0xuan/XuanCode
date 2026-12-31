@@ -25,7 +25,7 @@ jobs:
         working-directory: Packages/XuanCodeCore
         run: swift test --enable-code-coverage
 
-      - name: Fetch vehicle model and generate app icon
+      - name: Fetch CC0 3D model and generate app icon
         run: |
           mkdir -p App/XuanCodeApp/Resources/Models
           curl -L --fail -o App/XuanCodeApp/Resources/Models/sedan.usdz \
@@ -40,7 +40,6 @@ jobs:
               t=y/H
               r=int(0+10*t); g=int(70+40*t); b=int(200+55*t)
               for x in range(W):
-                  # simple white steering-wheel-ish ring in center
                   dx=x-512; dy=y-512; d=(dx*dx+dy*dy)**0.5
                   if 300<d<360 or (abs(dy)<28 and abs(dx)<320) or (abs(dx)<28 and 0<dy<320):
                       row+=bytes([255,255,255])
@@ -77,7 +76,15 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Package unsigned IPA
         run: |
