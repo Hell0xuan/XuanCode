@@ -1,1 +1,23 @@
-test
+# macOS / Xcode
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Logs
+*.log
+
+# Binary assets fetched/generated in CI (snapshot push is text-only)
+*.usdz
+App/XuanCodeApp/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+PROMPT.md
+PROMPT-2.md
