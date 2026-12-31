@@ -1,0 +1,33 @@
+{
+  "id": "demo-json-import-v1",
+  "name": "G28 LCI JSON 演示库",
+  "schemaVersion": "1.0",
+  "targetVehicleNote": "2024 G28 LCI 330Li (B48) — DEMO_PLACEHOLDER_ONLY",
+  "origin": "demoPlaceholder",
+  "disclaimer": "仅用于演示与导入流程验证，非真实车辆 CAFD 字节映射。",
+  "ecus": [
+    {
+      "ecu": "KOMBI",
+      "cafdId": "CAFD_DEMO_KMB_01",
+      "cafdVersion": "001.002.005",
+      "parameters": [
+        {
+          "id": "json-kombi-theme",
+          "name": "JSON示例：仪表主题",
+          "description": "演示占位参数，mask=0x30",
+          "datagroup": "0x3002",
+          "byte": 0,
+          "mask": "0x30",
+          "riskLevel": "medium",
+          "isBasicModeExposed": true,
+          "isDemoPlaceholder": true,
+          "options": [
+            { "label": "经典", "value": "0x00" },
+            { "label": "运动", "value": "0x01" },
+            { "label": "极简", "value": "0x02" }
+          ]
+        }
+      ]
+    }
+  ]
+}
